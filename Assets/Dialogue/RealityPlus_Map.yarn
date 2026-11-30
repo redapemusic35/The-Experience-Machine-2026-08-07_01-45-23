@@ -110,6 +110,17 @@ area: Hub
 <<declare $is_contractarian = false>>
 <<declare $is_rawlsian = false>>
 <<set $met_socrates to true>>
+// HOW TO PLAY (added 2026-11-18 for the contest build): plays once, before Socrates first speaks.
+Guide: Welcome to the Peripatos. You play with your hands alone, no controllers.
+Guide: Point with your right hand. A small dot shows where you are pointing. To press a button, put the dot on it and pinch your thumb and index finger together, or hold the dot still on it for a moment.
+-> Show me how to move.
+    Guide: Move with your left hand. Curl it loosely, with your thumb resting on the side of your index finger.
+    Guide: Swipe your thumb forward along your finger to move ahead. Swipe it left or right to turn.
+    Guide: Or walk slowly. When no one is talking, look at your left wrist, as if checking a watch. A Walk button appears. Press it, then look at the place you want to go and keep looking. A ring appears there, and after a moment you walk to it.
+    Guide: When you come near a philosopher, a Talk button appears. Some of them will walk with you to the next grove. Press Stop at any time to stop walking.
+    Guide: That is all. Socrates is waiting.
+-> I know how to play.
+    Guide: Then go on. Socrates is waiting.
 Socrates: Ah, a visitor. Walk with me a while.
 Socrates: Behold, the land lies before you. Could you tell me what you think this land is? Questions, questions and possibilities, of many many different kinds of questions. Every grove is different, every grove holds new questions, new possibilities, and not merely a few impossibilities.
 Socrates: Look over there, to the north of us, do you see trees? Of course you do. There are trees to the north of us, but also to the north of us lies Metaphysics and Epistemology.
@@ -117,7 +128,7 @@ Socrates: To the east lies Value Theory, where we ask what is good, what is righ
 Socrates: Over there to the west lies Science, Logic, and Mathematics, where we ask about physics, computers, and probability, and what tell us.
 Socrates: Most people arrive carrying one question that troubles them. A singer once put it simply. Is this the real life, or is it just fantasy?
 Socrates: My task is to help you discover what KIND of question you are really asking. Then I will send you to the people who can test it.
-<<jump Hub_Question>>
+<<jump Contest_Question>>
 ===
 
 title: Talk_Socrates
@@ -125,6 +136,9 @@ position: 6136,1152
 tags: hub
 area: Hub
 ---
+<<if $slice_ended>>
+    <<jump Contest_Return>>
+<<endif>>
 <<if not $met_socrates>>
     <<jump Map_Start>>
 <<endif>>
@@ -468,6 +482,9 @@ area: Hub
 <<elseif $route_to == "Political">>
     A signpost glows. SOCIAL AND POLITICAL PHILOSOPHY, in the eastern region.
 <<endif>>
+<<if $contest_answer != "" and not $slice_ended>>
+    <<jump Slice_End>>
+<<endif>>
 <<if $playtest>>
     -> Follow the signpost.
         <<jump Route_Jump>>
@@ -587,6 +604,9 @@ position: 7602,1827
 tags: done
 area: Metaphysics
 ---
+<<if $contest_answer != "" and not $slice_ended>>
+    <<jump Slice_End>>
+<<endif>>
 <<if $playtest>>
     <<jump Menu_Metaphysics>>
 <<else>>
@@ -1796,6 +1816,9 @@ position: 330,1377
 tags: done
 area: Probability
 ---
+<<if $contest_answer != "" and not $slice_ended>>
+    <<jump Slice_End>>
+<<endif>>
 <<if $playtest>>
     <<jump Menu_Probability>>
 <<else>>
@@ -1928,6 +1951,9 @@ position: 6611,1377
 tags: done
 area: WellBeing
 ---
+<<if $contest_answer != "" and not $slice_ended>>
+    <<jump Slice_End>>
+<<endif>>
 <<if $playtest>>
     <<jump Menu_WellBeing>>
 <<else>>
