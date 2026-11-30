@@ -133,6 +133,7 @@ public class PhilosopherWalker : MonoBehaviour
 
     private int checkpointIndex;
     private bool waitingForDialogue;
+    private string pendingNode; // W6: started once interrupted chatter has stopped
     private float dialogueGrace;
     private bool hasCalledOut;
     private bool revisitArmed;
@@ -151,6 +152,16 @@ public class PhilosopherWalker : MonoBehaviour
     public string Id => string.IsNullOrEmpty(philosopherId) ? gameObject.name : philosopherId;
     public WalkState State => state;
     public string JoinNode => joinNode;
+
+    // Read-only views for WalkAlongMover (V8); no behaviour change.
+    /// <summary>Where the walk is heading now (handoff target, walk_to target, or Destination). Null if none.</summary>
+    public Transform Goal => CurrentGoal();
+    /// <summary>The transform this walker treats as the player.</summary>
+    public Transform Player => player;
+    public float WalkSpeed => walkSpeed;
+    public float ArriveDistance => arriveDistance;
+    /// <summary>True while one of this walker's Yarn nodes is running or about to.</summary>
+    public bool WaitingForDialogue => waitingForDialogue;
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -204,7 +215,17 @@ public class PhilosopherWalker : MonoBehaviour
 
         TrackPlayer(dt);
 
-        if (waitingForDialogue && dialogueGrace <= 0f &&
+        // W6: a node that had to wait for walking chatter to stop.
+        if (pendingNode != null && dialogueRunner != null && !dialogueRunner.IsDialogueRunning)
+        {
+            string n = pendingNode;
+            pendingNode = null;
+            _ = dialogueRunner.StartDialogue(n);
+            Active = this;
+            dialogueGrace = DialogueGrace;
+        }
+
+        if (waitingForDialogue && pendingNode == null && dialogueGrace <= 0f &&
             (dialogueRunner == null || !dialogueRunner.IsDialogueRunning))
         {
             waitingForDialogue = false;
@@ -232,6 +253,29 @@ public class PhilosopherWalker : MonoBehaviour
     }
 
     // ---------------------------------------------------------------- public API (used by YarnWalkCommands)
+
+    /// <summary>True while he is idle and could be asked to start walking (VR Talk button, backlog V5).</summary>
+    public bool CanStartWalk =>
+        state == WalkState.Idle && !awaitingHandoff && !waitingForDialogue &&
+        (dialogueRunner == null || !dialogueRunner.IsDialogueRunning);
+
+    /// <summary>
+    /// Starts the walk now, as if the player had walked into Trigger Radius: he stands up and
+    /// runs the Join Node. Used by HandTalkPrompt so a poke or ray-pinch can start him even
+    /// when Join On Approach is off. Returns false if he is not idle or dialogue is running.
+    /// </summary>
+    public bool StartWalk()
+    {
+        if (!CanStartWalk) return false;
+        Active = this;
+        EnterState(WalkState.Rising);
+        if (useSeatedAnimations)
+        {
+            SetBool(seatedBoolParam, false);
+            SetTrigger(standUpTriggerParam);
+        }
+        return true;
+    }
 
     /// <summary>Walk with the player to a new place. Optional node runs on arrival.</summary>
     public void WalkTo(Transform target, string arrivalNodeOnReach = null)
@@ -365,7 +409,7 @@ public class PhilosopherWalker : MonoBehaviour
         stoppedTimer = playerStopped ? stoppedTimer + dt : 0f;
         bool fellBehind = FlatDistance(transform.position, player.position) > fallBehindDistance;
 
-        if (cooldownTimer <= 0f && HasCheckpointLeft() && (stoppedTimer >= stoppedDwellTime || fellBehind))
+        if (cooldownTimer <= 0f && HasCheckpointLeft() && !WalkingChatter.IsChatting && (stoppedTimer >= stoppedDwellTime || fellBehind))
         {
             EnterState(WalkState.Checkpoint);
             stoppedTimer = 0f;
@@ -484,6 +528,15 @@ public class PhilosopherWalker : MonoBehaviour
             return;
         }
         Halt();
+
+        // Back at his post: he can be talked to again (Talk button). If he greets on approach,
+        // wait until the player has moved on first, so he doesn't greet them again at once.
+        if (!awaitingHandoff && player != null &&
+            (!joinOnApproach || FlatDistance(player.position, transform.position) > triggerRadius + 2f))
+        {
+            if (Active == this) Active = null;
+            EnterState(WalkState.Idle);
+        }
     }
 
     private void OnPlayerReachedGoal()
@@ -543,13 +596,34 @@ public class PhilosopherWalker : MonoBehaviour
 
     private WalkState ResumeState()
     {
-        return handoffTarget != null ? WalkState.HandingOff : WalkState.Walking;
+        if (handoffTarget != null) return WalkState.HandingOff;
+        // Nowhere to walk (no Destination, no walk_to): finish instead of standing in Walking,
+        // which would hide his Talk button and the wrist Walk button. TickDone sends him home.
+        if (CurrentGoal() == null) return WalkState.Done;
+        return WalkState.Walking;
     }
 
     /// <summary>Starts a node and waits for it. Returns false if there was nothing to run.</summary>
     private bool RunNode(string node)
     {
         if (string.IsNullOrEmpty(node) || dialogueRunner == null) return false;
+
+        // W6: walking chatter never blocks a real node. Cut it short and start this one next frame.
+        if (WalkingChatter.IsChatting)
+        {
+            if (dialogueRunner.YarnProject != null &&
+                System.Array.IndexOf(dialogueRunner.YarnProject.NodeNames, node) < 0)
+            {
+                Debug.LogWarning($"[PhilosopherWalker] {name}: Yarn node '{node}' does not exist.", this);
+                return false;
+            }
+            WalkingChatter.Interrupt();
+            pendingNode = node;
+            Active = this;
+            waitingForDialogue = true;
+            dialogueGrace = DialogueGrace;
+            return true;
+        }
 
         if (!dialogueRunner.IsDialogueRunning)
         {
@@ -665,9 +739,54 @@ public class PhilosopherWalker : MonoBehaviour
 
     private Vector3 SlotBesidePlayer()
     {
-        Vector3 fwd = PlayerFlatForward();
+        // "Ahead" is the way to the goal, measured from the player's head. In VR the rig root
+        // neither turns nor moves with the head, so its forward is not where the player faces
+        // (headset test 2026-11-12: nobody walked in front).
+        Vector3 from = PlayerHeadPosition();
+        Vector3 fwd = TravelDirection(from);
         Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
-        return player.position + right * sideOffset + fwd * forwardOffset;
+        return from + right * sideOffset + fwd * forwardOffset;
+    }
+
+    private Vector3 PlayerHeadPosition()
+    {
+        Camera cam = Camera.main;
+        if (cam != null && player != null && cam.transform.IsChildOf(player))
+        {
+            Vector3 h = cam.transform.position; h.y = player.position.y;
+            return h;
+        }
+        return player.position;
+    }
+
+    private UnityEngine.AI.NavMeshPath slotPath;
+    private Vector3 lastTravelDir;
+    private float nextPathTime;
+
+    private Vector3 TravelDirection(Vector3 from)
+    {
+        Transform goal = CurrentGoal();
+        if (goal == null) return PlayerFlatForward();
+        if (Time.time >= nextPathTime || lastTravelDir == Vector3.zero)
+        {
+            nextPathTime = Time.time + 0.5f;
+            Vector3 dir = goal.position - from;
+            if (slotPath == null) slotPath = new UnityEngine.AI.NavMeshPath();
+            if (UnityEngine.AI.NavMesh.SamplePosition(from, out var a, 3f, UnityEngine.AI.NavMesh.AllAreas) &&
+                UnityEngine.AI.NavMesh.SamplePosition(goal.position, out var b, 3f, UnityEngine.AI.NavMesh.AllAreas) &&
+                UnityEngine.AI.NavMesh.CalculatePath(a.position, b.position, UnityEngine.AI.NavMesh.AllAreas, slotPath))
+            {
+                Vector3[] c = slotPath.corners;
+                for (int i = 1; i < c.Length; i++)
+                {
+                    Vector3 d = c[i] - from; d.y = 0f;
+                    if (d.sqrMagnitude > 1f) { dir = d; break; }   // first corner far enough to give a direction
+                }
+            }
+            dir.y = 0f;
+            if (dir.sqrMagnitude > 0.0001f) lastTravelDir = dir.normalized;
+        }
+        return lastTravelDir != Vector3.zero ? lastTravelDir : PlayerFlatForward();
     }
 
     private Vector3 PlayerFlatForward()
