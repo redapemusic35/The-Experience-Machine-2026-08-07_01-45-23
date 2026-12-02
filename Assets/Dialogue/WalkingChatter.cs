@@ -74,6 +74,7 @@ public class WalkingChatter : MonoBehaviour
     private bool optionsShowing;
     private Object linePresenter;
     private FieldInfo lineTextField;
+    private PropertyInfo textProperty; // cached: looked up again only if the text component's type changes
 
     private void Awake()
     {
@@ -238,7 +239,8 @@ public class WalkingChatter : MonoBehaviour
         if (lineTextField == null) return null;
         object textObject = lineTextField.GetValue(linePresenter);
         if (textObject == null) return null;
-        PropertyInfo textProperty = textObject.GetType().GetProperty("text");
+        if (textProperty == null || textProperty.DeclaringType == null || !textProperty.DeclaringType.IsInstanceOfType(textObject))
+            textProperty = textObject.GetType().GetProperty("text");
         return textProperty != null ? textProperty.GetValue(textObject) as string : null;
     }
 

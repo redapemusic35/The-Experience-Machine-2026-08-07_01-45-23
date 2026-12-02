@@ -108,3 +108,13 @@ InitTestScene*.unity*
 
 # Claude Bridge command queue (local only)
 ClaudeBridge/
+
+# Claude run logs and build output (local only). The ledger and the PAUSE
+# switch stay tracked: the scheduled runs read them (see CLAUDE_RUNBOOK.md).
+/.claude-runs/*
+!/.claude-runs/ledger.md
+!/.claude-runs/PAUSE
+
+# Unity auto-recovery scenes (written after an Editor crash)
+/[Aa]ssets/_Recovery/
+/[Aa]ssets/_Recovery.meta

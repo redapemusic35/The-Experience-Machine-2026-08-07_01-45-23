@@ -101,7 +101,11 @@ public class WristWalkButton : MonoBehaviour
     private MethodInfo isPinching;
     private object indexFinger;
     private PropertyInfo isTrackedProp, pointerPoseProp, pointerValidProp;
-    private bool searchedHands;
+    private Type ovrHandType;
+    private bool lookedForOvrHandType;
+    // Scene searches are slow on Quest: while something is still missing, retry at most this often.
+    private const float SearchInterval = 1f;
+    private float nextSearchTime;
 
     /// <summary>True while the player is choosing a spot.</summary>
     public bool IsAiming => mode == Mode.Aiming;
@@ -306,46 +310,64 @@ public class WristWalkButton : MonoBehaviour
         try { return (bool)isTrackedProp.GetValue(ovrHand); } catch { return false; }
     }
 
+    /// <summary>Finds the references this button needs. Runs every frame, but only searches the
+    /// scene while something is missing, and then at most once per SearchInterval. The hands are
+    /// searched for again until both are found, because the Meta rig can create them after the
+    /// first frame.</summary>
     private void Resolve()
     {
-        if (mover == null) mover = FindAnyObjectByType<WalkAlongMover>();
         if (head == null && Camera.main != null) head = Camera.main.transform;
-        if (dialogueRunner == null) dialogueRunner = FindAnyObjectByType<DialogueRunner>();
-        if (leftWrist == null) leftWrist = FindInScene("LeftHandAnchor");
-        if (rightHand == null) rightHand = FindInScene("RightHandAnchor");
-        if (searchedHands) return;
-        searchedHands = true;
+        bool handsMissing = !lookedForOvrHandType || (ovrHandType != null && (leftOvrHand == null || rightOvrHand == null));
+        if (mover != null && dialogueRunner != null && leftWrist != null && rightHand != null && !handsMissing) return;
+        if (Time.unscaledTime < nextSearchTime) return;
+        nextSearchTime = Time.unscaledTime + SearchInterval;
 
-        Type ovrHand = null;
-        foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+        if (mover == null) mover = FindAnyObjectByType<WalkAlongMover>();
+        if (dialogueRunner == null) dialogueRunner = FindAnyObjectByType<DialogueRunner>();
+        if (leftWrist == null || rightHand == null) FindAnchors();
+        if (handsMissing) FindOvrHands();
+    }
+
+    /// <summary>One pass over the scene for both hand anchors.</summary>
+    private void FindAnchors()
+    {
+        foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Exclude))
         {
-            ovrHand = a.GetType("OVRHand");
-            if (ovrHand != null) break;
+            if (leftWrist == null && t.name == "LeftHandAnchor") leftWrist = t;
+            else if (rightHand == null && t.name == "RightHandAnchor") rightHand = t;
+            if (leftWrist != null && rightHand != null) return;
         }
-        if (ovrHand == null) return;
-        foreach (UnityEngine.Object o in FindObjectsByType(ovrHand, FindObjectsInactive.Include))
+    }
+
+    private void FindOvrHands()
+    {
+        if (!lookedForOvrHandType)
+        {
+            lookedForOvrHandType = true;
+            foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                ovrHandType = a.GetType("OVRHand");
+                if (ovrHandType != null) break;
+            }
+            if (ovrHandType == null) return;
+            Type finger = ovrHandType.GetNestedType("HandFinger");
+            if (finger != null)
+            {
+                indexFinger = Enum.Parse(finger, "Index");
+                isPinching = ovrHandType.GetMethod("GetFingerIsPinching", new[] { finger });
+            }
+            isTrackedProp = ovrHandType.GetProperty("IsTracked");
+            pointerPoseProp = ovrHandType.GetProperty("PointerPose");
+            pointerValidProp = ovrHandType.GetProperty("IsPointerPoseValid");
+        }
+        if (ovrHandType == null) return;
+        foreach (UnityEngine.Object o in FindObjectsByType(ovrHandType, FindObjectsInactive.Include))
         {
             var c = (Component)o;
             string n = c.gameObject.name;
-            if (n.IndexOf("Left", StringComparison.OrdinalIgnoreCase) >= 0) leftOvrHand = c;
-            else if (n.IndexOf("Right", StringComparison.OrdinalIgnoreCase) >= 0) rightOvrHand = c;
+            if (leftOvrHand == null && n.IndexOf("Left", StringComparison.OrdinalIgnoreCase) >= 0) leftOvrHand = c;
+            else if (rightOvrHand == null && n.IndexOf("Right", StringComparison.OrdinalIgnoreCase) >= 0) rightOvrHand = c;
         }
-        Type finger = ovrHand.GetNestedType("HandFinger");
-        if (finger != null)
-        {
-            indexFinger = Enum.Parse(finger, "Index");
-            isPinching = ovrHand.GetMethod("GetFingerIsPinching", new[] { finger });
-        }
-        isTrackedProp = ovrHand.GetProperty("IsTracked");
-        pointerPoseProp = ovrHand.GetProperty("PointerPose");
-        pointerValidProp = ovrHand.GetProperty("IsPointerPoseValid");
-    }
-
-    private static Transform FindInScene(string name)
-    {
-        foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Exclude))
-            if (t.name == name) return t;
-        return null;
     }
 
     // ---------------------------------------------------------------- visuals

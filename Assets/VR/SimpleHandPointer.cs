@@ -56,22 +56,25 @@ public class SimpleHandPointer : MonoBehaviour
     private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
     private static readonly int ColorId = Shader.PropertyToID("_Color");
 
-    /// <summary>Text for the debug HUD.</summary>
+    /// <summary>Text for the debug HUD. Only kept up to date while CollectStatus is on
+    /// (HandDebugHUD turns it on while it shows), so no string is built every frame for nobody.</summary>
     public string Status { get; private set; } = "";
+    public bool CollectStatus { get; set; }
+    private readonly System.Text.StringBuilder statusBuilder = new System.Text.StringBuilder();
 
     private void Update()
     {
         Resolve();
         if (head == null) return;
         if (clickCooldown > 0f) clickCooldown -= Time.unscaledDeltaTime;
-        var sb = new System.Text.StringBuilder();
+        System.Text.StringBuilder sb = CollectStatus ? statusBuilder.Clear() : null;
         bool anyHand = false;
         for (int i = 0; i < 2; i++)
         {
             Pointer p = pointers[i];
             if (!UsesHand(i)) { Clear(p); continue; }
             bool tracked = p.ovrHand != null && p.anchor != null && Tracked(p.ovrHand);
-            if (!tracked) { Clear(p); sb.Append(i == 0 ? "L:- " : "R:- "); continue; }
+            if (!tracked) { Clear(p); sb?.Append(i == 0 ? "L:- " : "R:- "); continue; }
             anyHand = true; lastHandTime = Time.unscaledTime;
             Vector3 flatRight = head.right; flatRight.y = 0f; flatRight.Normalize();
             Vector3 shoulder = head.position + Vector3.down * 0.2f + flatRight * (0.18f * p.side);
@@ -81,13 +84,13 @@ public class SimpleHandPointer : MonoBehaviour
             bool pinch = Pinching(p.ovrHand);
             Tick(p, new Ray(p.anchor.position, p.dir), pinch && !p.wasPinching, handDwell, true);
             p.wasPinching = pinch;
-            sb.Append(i == 0 ? "L:" : "R:").Append(p.hover != null ? p.hover.name : "ray").Append(pinch ? "(pinch) " : " ");
+            sb?.Append(i == 0 ? "L:" : "R:").Append(p.hover != null ? p.hover.name : "ray").Append(pinch ? "(pinch) " : " ");
         }
         Pointer g = pointers[2];
         bool gaze = !anyHand && gazeDwell > 0f && Time.unscaledTime - lastHandTime > 1f && (!Application.isEditor || gazeInEditor);
-        if (gaze) { Tick(g, new Ray(head.position, head.forward), false, gazeDwell, false); sb.Append("gaze:").Append(g.hover != null ? g.hover.name : "-"); }
+        if (gaze) { Tick(g, new Ray(head.position, head.forward), false, gazeDwell, false); sb?.Append("gaze:").Append(g.hover != null ? g.hover.name : "-"); }
         else Clear(g);
-        Status = sb.ToString();
+        if (sb != null) Status = sb.ToString();
     }
 
     private bool UsesHand(int i) => pointerHand == Hand.Both || (i == 0 ? pointerHand == Hand.Left : pointerHand == Hand.Right);

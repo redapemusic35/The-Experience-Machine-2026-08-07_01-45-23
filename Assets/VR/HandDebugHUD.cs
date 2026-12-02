@@ -44,6 +44,7 @@ public class HandDebugHUD : MonoBehaviour
     {
         if (label == null) return;
         label.enabled = show;
+        if (simple != null) simple.CollectStatus = show;
         if (!show) return;
         if (Time.unscaledTime > nextScan) { Scan(); nextScan = Time.unscaledTime + 3f; }
 
@@ -61,7 +62,7 @@ public class HandDebugHUD : MonoBehaviour
             sb.Append(side).Append(" ray: ").Append(state ?? "?").Append(((Behaviour)r).enabled ? "" : " (off)").Append("  target: ").Append(Name(cand)).Append('\n');
         }
         if (simple == null) simple = FindAnyObjectByType<SimpleHandPointer>();
-        if (simple != null) sb.Append("pointer ").Append(simple.Status).Append('\n');
+        if (simple != null) { simple.CollectStatus = true; sb.Append("pointer ").Append(simple.Status).Append('\n'); }
         sb.Append("controllers: ").Append(Ovr("GetConnectedControllers")).Append("  active: ").Append(Ovr("GetActiveController"));
         if (es != null && es.currentSelectedGameObject != null) sb.Append("   selected: ").Append(es.currentSelectedGameObject.name);
         label.text = sb.ToString();
